@@ -66,6 +66,7 @@ import { criticalLogger } from "@calcom/lib/logger.server";
 import { getPiiFreeCalendarEvent, getPiiFreeEventType } from "@calcom/lib/piiFreeData";
 import { safeStringify } from "@calcom/lib/safeStringify";
 import { getServerErrorFromUnknown } from "@calcom/lib/server/getServerErrorFromUnknown";
+import { pendoTrack } from "@calcom/lib/server/pendoTrack";
 import { getTimeFormatStringFromUserTimeFormat } from "@calcom/lib/timeFormat";
 import { distributedTracing } from "@calcom/lib/tracing/factory";
 import type { PrismaClient } from "@calcom/prisma";
@@ -2548,6 +2549,26 @@ async function handler(
         tracingLogger.error("bookingEmailAndSmsTasker error:", err);
       }
     }
+  }
+
+  // Recurring slots are reported once per series as "Recurring booking created" by the recurring booking service.
+  if (!isDryRun && !input.bookingData.allRecurringDates) {
+    await pendoTrack({
+      event: "Booking created",
+      visitorId: organizerUser.id,
+      accountId: eventTypeOrganizationId,
+      properties: {
+        booking_id: booking.id,
+        event_type_id: eventTypeId,
+        booking_status: booking.status,
+        is_reschedule: !!originalRescheduledBooking,
+        is_team_event: isTeamEventType,
+        scheduling_type: eventType.schedulingType ?? null,
+        attendees_count: evt.attendees.length,
+        booked_by_logged_in_user: !!userId,
+        is_platform_booking: isPlatformBooking,
+      },
+    });
   }
 
   // TODO: Refactor better so this booking object is not passed

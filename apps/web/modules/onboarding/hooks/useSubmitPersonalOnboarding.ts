@@ -6,8 +6,19 @@ import { trpc } from "@calcom/trpc/react";
 import { showToast } from "@calcom/ui/components/toast";
 import { setShowWelcomeToCalcomModalFlag } from "@calcom/web/modules/shell/hooks/useWelcomeToCalcomModal";
 
+declare global {
+  interface Window {
+    pendo?: {
+      track: (eventName: string, properties?: Record<string, string | number | boolean | null>) => void;
+    };
+  }
+}
+
 const ONBOARDING_REDIRECT_KEY = "onBoardingRedirect";
 const ORG_MODAL_STORAGE_KEY = "showNewOrgModal";
+
+// Module-level so remounting the onboarding page can't report the one-time milestone twice in a session.
+let hasTrackedOnboardingCompleted = false;
 
 const DEFAULT_EVENT_TYPES = [
   {
@@ -38,9 +49,11 @@ export const useSubmitPersonalOnboarding = () => {
 
   const mutation = trpc.viewer.me.updateProfile.useMutation({
     onSuccess: async () => {
+      const shouldCreateDefaultEventTypes = eventTypes?.length === 0;
+      let defaultEventTypesCreated = false;
       try {
         // Create default event types if user has none
-        if (eventTypes?.length === 0) {
+        if (shouldCreateDefaultEventTypes) {
           await Promise.all(
             DEFAULT_EVENT_TYPES.map(async (event) => {
               return createEventType.mutateAsync({
@@ -51,6 +64,7 @@ export const useSubmitPersonalOnboarding = () => {
               });
             })
           );
+          defaultEventTypesCreated = true;
         }
       } catch (error) {
         console.error(error);
@@ -59,6 +73,15 @@ export const useSubmitPersonalOnboarding = () => {
       await utils.viewer.me.get.refetch();
 
       const redirectUrl = localStorage.getItem(ONBOARDING_REDIRECT_KEY);
+
+      if (!hasTrackedOnboardingCompleted) {
+        hasTrackedOnboardingCompleted = true;
+        window.pendo?.track("Onboarding completed", {
+          default_event_types_created: defaultEventTypesCreated,
+          default_event_types_count: defaultEventTypesCreated ? DEFAULT_EVENT_TYPES.length : 0,
+          has_redirect: !!redirectUrl,
+        });
+      }
       if (redirectUrl) {
         localStorage.removeItem(ONBOARDING_REDIRECT_KEY);
         router.push(redirectUrl);
