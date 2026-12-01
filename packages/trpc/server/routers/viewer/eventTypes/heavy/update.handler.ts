@@ -10,6 +10,7 @@ import tasker from "@calcom/features/tasker";
 import { getTranslation } from "@calcom/i18n/server";
 import { validateIntervalLimitOrder } from "@calcom/lib/intervalLimits/validateIntervalLimitOrder";
 import logger from "@calcom/lib/logger";
+import { pendoTrack } from "@calcom/lib/server/pendoTrack";
 import { validateBookerLayouts } from "@calcom/lib/validateBookerLayouts";
 import type { PrismaClient } from "@calcom/prisma";
 import { Prisma } from "@calcom/prisma/client";
@@ -764,6 +765,18 @@ export const updateHandler = async ({ ctx, input }: UpdateOptions) => {
       },
     });
   }
+
+  await pendoTrack({
+    event: "Event type updated",
+    visitorId: ctx.user.id,
+    accountId: ctx.user.organizationId,
+    properties: {
+      event_type_id: id,
+      scheduling_type: updatedEventType.schedulingType ?? null,
+      is_team_event: !!eventType.team,
+      updated_fields_count: Object.keys(updatedValues).length,
+    },
+  });
 
   const res = ctx.res as NextApiResponse;
   if (typeof res?.revalidate !== "undefined") {

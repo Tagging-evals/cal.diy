@@ -20,6 +20,7 @@ import getOrgIdFromMemberOrTeamId from "@calcom/lib/getOrgIdFromMemberOrTeamId";
 import { getTeamIdFromEventType } from "@calcom/lib/getTeamIdFromEventType";
 import logger from "@calcom/lib/logger";
 import { safeStringify } from "@calcom/lib/safeStringify";
+import { pendoTrack } from "@calcom/lib/server/pendoTrack";
 import { getTranslation } from "@calcom/i18n/server";
 import { BookingWebhookFactory } from "@calcom/lib/server/service/BookingWebhookFactory";
 import { prisma } from "@calcom/prisma";
@@ -93,7 +94,6 @@ export const requestRescheduleHandler = async ({ ctx, input, source }: RequestRe
   await Promise.all(webhookPromises).catch((error) => {
     log.error("Error while deleting scheduled webhook triggers", JSON.stringify({ error }));
   });
-
 
   const [mainAttendee] = bookingToReschedule.attendees;
   // @NOTE: Should we assume attendees language?
@@ -236,9 +236,7 @@ export const requestRescheduleHandler = async ({ ctx, input, source }: RequestRe
     uid: bookingToReschedule.uid,
     location: bookingToReschedule.location,
     destinationCalendar: bookingToReschedule.destinationCalendar,
-    cancellationReason: [tAttendees("please_reschedule"), cancellationReason]
-    .filter(Boolean)
-    .join(" "),
+    cancellationReason: [tAttendees("please_reschedule"), cancellationReason].filter(Boolean).join(" "),
     iCalUID: bookingToReschedule.iCalUID,
     ...(bookingToReschedule.smsReminderNumber && {
       smsReminderNumber: bookingToReschedule.smsReminderNumber,
@@ -285,4 +283,16 @@ export const requestRescheduleHandler = async ({ ctx, input, source }: RequestRe
   );
   await Promise.all(promises);
 
+  await pendoTrack({
+    event: "Reschedule request sent",
+    visitorId: user.id,
+    accountId: user.organizationId,
+    properties: {
+      booking_id: bookingToReschedule.id,
+      event_type_id: bookingToReschedule.eventTypeId,
+      is_team_event: bookingBelongsToTeam,
+      has_reason: !!cancellationReason,
+      source,
+    },
+  });
 };
